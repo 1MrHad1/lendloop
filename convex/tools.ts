@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireUser, requireAdmin, requireToolAccess } from "./lib/rbac";
+import { publicProjection } from "../shared/policy";
 
 const categoryValidator = v.union(
   v.literal("power_tools"),
@@ -33,7 +34,9 @@ export const listPublic = query({
       .withIndex("by_available", (q) => q.eq("available", true))
       .take(100);
 
-    return tools.map((t) => ({ name: t.name, category: t.category }));
+    // The projection is a shared function, not a convention repeated here.
+    // One place to audit, and the return type stops a future caller widening it.
+    return tools.map(publicProjection);
   },
 });
 

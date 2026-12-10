@@ -7,6 +7,17 @@ scheduled automation rather than by people.
 Built for the Fluence International take-home. Stack is as specified: Next.js
 App Router, Clerk, Convex, n8n, TypeScript.
 
+**Live sandbox: https://lendloop-sandbox.netlify.app**
+
+The product itself needs a Convex deployment and Clerk keys, so it cannot be
+hosted as an anonymous demo. The sandbox is the next most useful thing: it
+imports `shared/policy.ts` and `shared/signing.ts`, the same modules that guard
+the Convex functions, and runs them in your browser. You can switch who is
+calling and watch the authorisation verdict change, sign a webhook payload and
+then tamper with it, replay it outside the window, or send the same reminder
+write-back twice and watch the idempotency ledger refuse the duplicate. Nothing
+on that page is a mock of the logic; it is the logic.
+
 ---
 
 ## Contents
@@ -14,10 +25,11 @@ App Router, Clerk, Convex, n8n, TypeScript.
 1. [Running it locally](#running-it-locally)
 2. [Environment variables](#environment-variables)
 3. [Architecture](#architecture)
-4. [Security decisions](#security-decisions)
-5. [Data minimisation](#data-minimisation)
-6. [The automation, and why it is safe to retry](#the-automation-and-why-it-is-safe-to-retry)
-7. [What I would change to run this in production](#what-i-would-change-to-run-this-in-production)
+4. [The shared modules, and why they are shared](#the-shared-modules-and-why-they-are-shared)
+5. [Security decisions](#security-decisions)
+6. [Data minimisation](#data-minimisation)
+7. [The automation, and why it is safe to retry](#the-automation-and-why-it-is-safe-to-retry)
+8. [What I would change to run this in production](#what-i-would-change-to-run-this-in-production)
 
 ---
 
@@ -194,6 +206,44 @@ identity as a parameter is a mutation that can be lied to.
 mutations rather than computed from loans at read time, so the public board is
 one index scan. The tradeoff is that the field can drift if a mutation is
 changed carelessly; the production note below covers what I would add.
+
+---
+
+## The shared modules, and why they are shared
+
+Two modules sit outside both `app/` and `convex/`:
+
+- **`shared/policy.ts`** holds every authorisation decision as a pure function.
+  `canDecideLoan(actor, loan)` returns `{ allowed: true }` or
+  `{ allowed: false, reason }`. It has no Convex imports and does no I/O.
+- **`shared/signing.ts`** holds the HMAC signing and verification, using Web
+  Crypto only, which both the Convex isolate and the browser have.
+
+`convex/lib/rbac.ts` then does the two things that genuinely need a server:
+resolve the caller from the verified Clerk token, and turn a denial into a
+thrown `AuthError`. The policy itself is not re-stated there.
+
+Three things fall out of that split:
+
+1. The decisions are testable without a deployment, which is the only reason
+   the negative cases get tested at all.
+2. The public sandbox exercises the real policy rather than a description of
+   it, so the security claims in this README are checkable by clicking.
+3. There is one place to audit when a rule changes.
+
+`publicProjection()` lives there for the same reason. Data minimisation written
+as `return { name, category }` inside one query is a habit the next query can
+forget; written as a shared function with a narrow return type, widening it is
+a deliberate act.
+
+To rebuild and redeploy the sandbox:
+
+```bash
+npm run demo:build     # bundles demo/src with esbuild into demo/dist
+```
+
+`demo/dist` is a plain static directory. It was deployed by uploading that
+directory; there is no server behind it.
 
 ---
 

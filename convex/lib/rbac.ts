@@ -1,13 +1,25 @@
 import { QueryCtx, MutationCtx } from "../_generated/server";
 import { Doc, Id } from "../_generated/dataModel";
+import {
+  Actor,
+  Decision,
+  canActOnTool,
+  canAdminister,
+  canDecideLoan,
+  canMarkReturned,
+  canViewLoan,
+} from "../../shared/policy";
 
 /**
- * Authorisation helpers.
+ * Enforcement.
  *
- * Every one of these takes a Convex ctx and throws. They are called at the top
- * of each query/mutation, so the server is the enforcement point. The UI hides
- * buttons as a courtesy; it is not a control. A user who calls the mutation
- * directly from the browser console gets the same answer as a user who clicks.
+ * The decisions themselves are in shared/policy.ts as pure functions. This
+ * module does the two things that need a server: resolve the caller from the
+ * verified Clerk token, and turn a denial into a thrown error.
+ *
+ * Splitting it this way is what lets the policy be tested, and exercised in
+ * the public sandbox, without a deployment. The UI hides buttons as a
+ * courtesy; this is the control.
  */
 
 export class AuthError extends Error {
@@ -15,6 +27,14 @@ export class AuthError extends Error {
     super(message);
     this.name = "AuthError";
   }
+}
+
+function enforce(decision: Decision): void {
+  if (!decision.allowed) throw new AuthError(decision.reason);
+}
+
+function actorOf(user: Doc<"users">): Actor {
+  return { id: user._id, role: user.role };
 }
 
 /** Resolve the Clerk identity on the request to our user row, or throw. */
@@ -37,14 +57,10 @@ export async function requireAdmin(
   ctx: QueryCtx | MutationCtx,
 ): Promise<Doc<"users">> {
   const user = await requireUser(ctx);
-  if (user.role !== "admin") throw new AuthError("Admin only.");
+  enforce(canAdminister(actorOf(user)));
   return user;
 }
 
-/**
- * A tool may be mutated by its owner or by an admin. Returns the tool so the
- * caller does not have to re-read it.
- */
 export async function requireToolAccess(
   ctx: QueryCtx | MutationCtx,
   toolId: Id<"tools">,
@@ -53,18 +69,10 @@ export async function requireToolAccess(
   const tool = await ctx.db.get(toolId);
   if (!tool) throw new AuthError("Tool not found.");
 
-  const isOwner = tool.ownerId === user._id;
-  if (!isOwner && user.role !== "admin") {
-    throw new AuthError("You can only act on your own listings.");
-  }
+  enforce(canActOnTool(actorOf(user), { ownerId: tool.ownerId }));
   return { user, tool };
 }
 
-/**
- * A loan may be read or acted on only by the two parties to it, or an admin.
- * `side` narrows further: approving/declining is the lender's move, and
- * marking returned is allowed from either side of the loan.
- */
 export async function requireLoanAccess(
   ctx: QueryCtx | MutationCtx,
   loanId: Id<"loans">,
@@ -74,19 +82,26 @@ export async function requireLoanAccess(
   const loan = await ctx.db.get(loanId);
   if (!loan) throw new AuthError("Loan not found.");
 
-  if (user.role === "admin") return { user, loan };
+  const actor = actorOf(user);
+  const ref = {
+    lenderId: loan.lenderId as string,
+    borrowerId: loan.borrowerId as string,
+    status: loan.status,
+  };
 
-  const isLender = loan.lenderId === user._id;
-  const isBorrower = loan.borrowerId === user._id;
+  // `side` selects which policy applies. Note that each policy also checks the
+  // loan's status, so "the right person at the wrong time" is refused by the
+  // same call that refuses "the wrong person".
+  if (side === "lender") {
+    enforce(canDecideLoan(actor, ref));
+  } else if (side === "either") {
+    enforce(canMarkReturned(actor, ref));
+  } else {
+    enforce(canViewLoan(actor, ref));
+    if (actor.role !== "admin" && ref.borrowerId !== actor.id) {
+      throw new AuthError("Only the borrower can do that.");
+    }
+  }
 
-  if (side === "lender" && !isLender) {
-    throw new AuthError("Only the lender can do that.");
-  }
-  if (side === "borrower" && !isBorrower) {
-    throw new AuthError("Only the borrower can do that.");
-  }
-  if (side === "either" && !isLender && !isBorrower) {
-    throw new AuthError("You are not a party to this loan.");
-  }
   return { user, loan };
 }

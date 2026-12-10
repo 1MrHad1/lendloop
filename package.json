@@ -13,7 +13,8 @@
     "convex:codegen": "convex codegen",
     "n8n:up": "docker compose up -d",
     "n8n:down": "docker compose down",
-    "test": "node tests/hmac.test.mjs"
+    "test": "node tests/hmac.test.mjs",
+    "demo:build": "node demo/build.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "6.12.0",
@@ -26,6 +27,7 @@
     "@types/node": "22.10.5",
     "@types/react": "19.0.7",
     "@types/react-dom": "19.0.3",
+    "esbuild": "^0.24.2",
     "typescript": "5.7.3"
   }
 }

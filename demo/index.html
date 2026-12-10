@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LendLoop Sandbox</title>
+<meta name="description" content="Try to break the authorisation and webhook signing from the LendLoop take-home. Runs the real shared modules in your browser." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>&#128295;</text></svg>" />
+<link rel="stylesheet" href="./sandbox.css" />
+</head>
+<body>
+<header class="top">
+  <div class="inner">
+    <span class="brand">LendLoop <span class="dim">Sandbox</span></span>
+    <a href="https://github.com/1MrHad1/lendloop" class="ghlink">View the repository</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>Try to break it.</h1>
+  <p class="lede">
+    Three things from the LendLoop take-home that are usually only claimed in a
+    README. This page imports the same <code>shared/policy.ts</code> and
+    <code>shared/signing.ts</code> modules that guard the Convex functions and
+    runs them in your browser, so what you are poking at is the real code.
+  </p>
+  <p class="note">
+    This is a sandbox, not the product. The product needs a Convex deployment
+    and Clerk keys. What is being demonstrated here is the part a screenshot
+    cannot show.
+  </p>
+
+  <section id="rbac" class="panel">
+    <h2>1. Authorisation</h2>
+    <p class="sub">
+      Pick who is calling and what they are trying to do. The verdict and its
+      wording come from <code>shared/policy.ts</code>, which is what the server
+      calls before it touches the database.
+    </p>
+
+    <div class="scenario">
+      <strong>The scenario.</strong> Ana owns a hedge trimmer. Ben has borrowed
+      it and the loan is <em>approved</em>. Cleo is an unrelated neighbour. Dev
+      is an admin.
+    </div>
+
+    <div class="controls">
+      <div class="field">
+        <label for="actor">Caller</label>
+        <select id="actor"></select>
+      </div>
+      <div class="field">
+        <label for="action">Attempted action</label>
+        <select id="action"></select>
+      </div>
+      <div class="field">
+        <label for="status">Loan status</label>
+        <select id="status">
+          <option value="requested">requested</option>
+          <option value="approved" selected>approved</option>
+          <option value="returned">returned</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="rbac-out" class="verdict"></div>
+    <pre id="rbac-call" class="call"></pre>
+  </section>
+
+  <section id="hmac" class="panel">
+    <h2>2. Webhook signing</h2>
+    <p class="sub">
+      Sign a payload the way Convex does, then change something and verify it
+      again. Every button below calls the real <code>sign()</code> and
+      <code>verify()</code>.
+    </p>
+
+    <div class="field">
+      <label for="secret">Shared secret</label>
+      <input id="secret" value="a3f1c0de9b7742e5a3f1c0de9b7742e5a3f1c0de9b7742e5a3f1c0de9b7742e5" spellcheck="false" />
+    </div>
+    <div class="field">
+      <label for="body">Payload body</label>
+      <textarea id="body" rows="5" spellcheck="false"></textarea>
+    </div>
+
+    <div class="row">
+      <button id="btn-sign" class="primary">Sign it</button>
+      <button id="btn-verify">Verify as is</button>
+    </div>
+
+    <div class="field">
+      <label for="sig">Signature <span class="dim">(editable, try changing one character)</span></label>
+      <input id="sig" spellcheck="false" placeholder="press Sign it" />
+    </div>
+    <div class="field">
+      <label for="ts">Timestamp <span class="dim">(ms since epoch)</span></label>
+      <input id="ts" spellcheck="false" placeholder="press Sign it" />
+    </div>
+
+    <p class="sub" style="margin-top:4px">Or break it on purpose:</p>
+    <div class="row">
+      <button id="btn-tamper">Tamper with the body</button>
+      <button id="btn-replay">Replay it 6 minutes later</button>
+      <button id="btn-wrongkey">Verify with the wrong secret</button>
+    </div>
+
+    <div id="hmac-out" class="verdict"></div>
+  </section>
+
+  <section id="idem" class="panel">
+    <h2>3. Idempotency</h2>
+    <p class="sub">
+      The overdue reminder writes its result back to Convex. n8n retries on
+      failure, so the write has to survive being delivered twice. Press the
+      button repeatedly.
+    </p>
+
+    <div class="controls">
+      <div class="field">
+        <label for="keymode">Idempotency key</label>
+        <select id="keymode">
+          <option value="derived" selected>Derived: loanId + date (what we ship)</option>
+          <option value="random">Random per attempt (the tempting mistake)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row">
+      <button id="btn-deliver" class="primary">Deliver the reminder</button>
+      <button id="btn-reset">Reset</button>
+    </div>
+
+    <div class="counters">
+      <div class="counter"><span id="c-attempts">0</span><label>delivery attempts</label></div>
+      <div class="counter"><span id="c-applied">0</span><label>writes applied</label></div>
+      <div class="counter"><span id="c-count">0</span><label>reminderCount on the loan</label></div>
+    </div>
+    <div id="idem-out" class="verdict"></div>
+    <pre id="idem-log" class="call"></pre>
+  </section>
+
+  <footer class="foot">
+    <p>
+      Built for the Fluence International take-home by Haseeb Ahmed Danish.
+      The full application, the three n8n workflows and the README are in the
+      <a href="https://github.com/1MrHad1/lendloop">repository</a>.
+    </p>
+  </footer>
+</main>
+
+<script type="module" src="./sandbox.js"></script>
+</body>
+</html>
