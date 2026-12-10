@@ -1,0 +1,28 @@
+{
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c3000000-0000-4000-8000-000000000001",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-300, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Set as the errorWorkflow on both other workflows, so a failed run is\n// announced rather than sitting unread in the execution list. In production\n// this node is a Slack or PagerDuty call; here it logs a compact summary.\n//\n// Note what is NOT logged: no borrower email, no tool description. An alert\n// channel is usually wider than the app's audience, so it gets the shape of\n// the failure and the ids needed to look it up, and nothing personal.\nconst e = $json;\nconst summary = {\n  workflow: e.workflow?.name,\n  executionId: e.execution?.id,\n  lastNode: e.execution?.lastNodeExecuted,\n  message: e.execution?.error?.message,\n  at: new Date().toISOString(),\n};\nconsole.error('[LendLoop automation failure]', JSON.stringify(summary, null, 2));\nreturn [{ json: summary }];"
+      },
+      "id": "c3000000-0000-4000-8000-000000000002",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-80, 0]
+    }
+  ],
+  "connections": {
+    "Error Trigger": { "main": [[{ "node": "Report failure", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

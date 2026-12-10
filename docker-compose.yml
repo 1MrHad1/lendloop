@@ -1,0 +1,34 @@
+# Self-hosted n8n for local development.
+#
+# Secrets come from the .env file beside this one, which is gitignored. Nothing
+# here contains a credential, which is why this file is safe to commit.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:1.74.3
+    container_name: lendloop-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=${N8N_WEBHOOK_BASE:-http://localhost:5678}
+      - GENERIC_TIMEZONE=Europe/London
+      # Basic auth on the editor. Not a substitute for the HMAC on the
+      # webhooks themselves: this protects the n8n UI, the signature
+      # protects the endpoints.
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER:?set N8N_BASIC_AUTH_USER in .env}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD:?set N8N_BASIC_AUTH_PASSWORD in .env}
+      # Available to Code nodes as $env.LENDLOOP_SHARED_SECRET.
+      - LENDLOOP_SHARED_SECRET=${N8N_SHARED_SECRET:?set N8N_SHARED_SECRET in .env}
+      - LENDLOOP_CONVEX_SITE_URL=${CONVEX_SITE_URL:?set CONVEX_SITE_URL in .env}
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=336
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

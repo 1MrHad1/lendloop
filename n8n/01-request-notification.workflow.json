@@ -1,0 +1,115 @@
+{
+  "name": "LendLoop - Request notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": { "rawBody": true }
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-360, 0],
+      "webhookId": "lendloop-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify the HMAC that Convex attached before we read the body for anything\n// else. The signed string is `${timestamp}.${rawBody}`; verifying over a\n// re-serialised object would verify a different string than was signed.\nconst crypto = require('crypto');\n\nconst secret = $env.LENDLOOP_SHARED_SECRET;\nif (!secret) {\n  throw new Error('LENDLOOP_SHARED_SECRET is not set on this n8n instance.');\n}\n\nconst headers = $input.first().json.headers || {};\nconst rawBody = $input.first().json.body;\nconst signature = headers['x-lendloop-signature'];\nconst timestamp = headers['x-lendloop-timestamp'];\n\nif (!signature || !timestamp) {\n  return [{ json: { valid: false, reason: 'missing_headers' } }];\n}\n\n// Reject anything outside a five minute window so a captured request has a\n// short shelf life.\nconst skew = Math.abs(Date.now() - Number(timestamp));\nif (!Number.isFinite(Number(timestamp)) || skew > 5 * 60 * 1000) {\n  return [{ json: { valid: false, reason: 'stale' } }];\n}\n\nconst raw = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);\nconst expected = crypto\n  .createHmac('sha256', secret)\n  .update(`${timestamp}.${raw}`)\n  .digest('hex');\n\nconst a = Buffer.from(expected, 'utf8');\nconst b = Buffer.from(String(signature), 'utf8');\nconst valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n\nif (!valid) {\n  return [{ json: { valid: false, reason: 'bad_signature' } }];\n}\n\nreturn [{ json: { valid: true, payload: JSON.parse(raw) } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-140, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "version": 2 },
+          "conditions": [
+            {
+              "id": "valid-check",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [80, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pick the recipient and compose the message from only the fields this\n// workflow needs. The payload carries both addresses; we use exactly one.\nconst p = $json.payload;\n\nconst toBorrower = p.event === 'status_changed';\nconst recipient = toBorrower ? p.borrowerEmail : p.lenderEmail;\nconst name = toBorrower ? p.borrowerName : p.lenderName;\n\nconst subject = toBorrower\n  ? `Your LendLoop request for the ${p.toolName} is now ${p.status}`\n  : `Someone wants to borrow your ${p.toolName}`;\n\nconst body = toBorrower\n  ? `Hello ${name}, your request for the ${p.toolName} (${p.startDate} to ${p.endDate}) is now ${p.status}.`\n  : `Hello ${name}, a neighbour has asked to borrow your ${p.toolName} from ${p.startDate} to ${p.endDate}. Open LendLoop to approve or decline.`;\n\nreturn [{ json: { eventId: p.eventId, recipient, subject, body } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Compose notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [300, -100]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Delivery stub. Swap this node for Send Email, Slack or Discord; the\n// contract is the same { recipient, subject, body }. Logged so a local run\n// without a mail credential is still verifiable end to end.\nconsole.log('[LendLoop notification]', JSON.stringify($json, null, 2));\nreturn [{ json: { ...$json, delivered: true } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Send notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, -100]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, eventId: $json.eventId }) }}",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [740, -100]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 401,
+        "responseBody": "={{ JSON.stringify({ ok: false, reason: $json.reason }) }}",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [300, 120]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Verify signature", "type": "main", "index": 0 }]] },
+    "Verify signature": { "main": [[{ "node": "Signature valid?", "type": "main", "index": 0 }]] },
+    "Signature valid?": {
+      "main": [
+        [{ "node": "Compose notification", "type": "main", "index": 0 }],
+        [{ "node": "Respond 401", "type": "main", "index": 0 }]
+      ]
+    },
+    "Compose notification": { "main": [[{ "node": "Send notification", "type": "main", "index": 0 }]] },
+    "Send notification": { "main": [[{ "node": "Respond 200", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoop - Error handler",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {}
+}
